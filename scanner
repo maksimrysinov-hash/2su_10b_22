@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WBC Lab Scanner</title>
+  <!-- Load Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Load Tesseract.js v5 via CDN for client-side OCR -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <!-- Load Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white">
+  <!-- App Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-10 shadow-sm">
+    <div class="max-w-lg mx-auto px-4 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+          <!-- Medical / Lab Scan Icon -->
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-slate-900 leading-tight">WBC Lab Scanner</h1>
+          <p class="text-xs text-slate-500">On-device OCR • Private &amp; Offline-Ready</p>
+        </div>
+      </div>
+      <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
+        5 – 8 Normal
+      </span>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 w-full max-w-lg mx-auto px-4 py-6 space-y-5">
+    <!-- Status / Toast Message Box (replaces alert) -->
+    <div id="messageBox" class="hidden rounded-2xl p-4 text-sm font-medium border transition-all" role="alert"></div>
+
+    <!-- Step 1: Upload / Camera Trigger Card -->
+    <section class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-semibold text-slate-800">1. Capture or Select Lab Photo</h2>
+        <button
+          id="resetBtn"
+          type="button"
+          class="hidden text-xs font-semibold text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-xl bg-slate-100 active:scale-95 transition"
+        >
+          Clear
+        </button>
+      </div>
+
+      <!-- Hidden File Input supporting both phone camera and gallery -->
+      <input
+        id="imageInput"
+        type="file"
+        accept="image/*"
+        class="hidden"
+      />
+
+      <!-- Large Touch-Friendly Primary Action Button -->
+      <button
+        id="uploadTriggerBtn"
+        type="button"
+        class="w-full py-4 px-5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-base shadow-md shadow-blue-600/20 flex items-center justify-center gap-3 transition transform active:scale-[0.99] focus:outline-none focus:ring-4 focus:ring-blue-500/30"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span>Take Photo / Upload Image</span>
+      </button>
+
+      <!-- Image Preview Container -->
+      <div id="previewContainer" class="hidden space-y-2 pt-1">
+        <div class="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 flex items-center justify-center">
+          <img
+            id="imagePreview"
+            src=""
+            alt="Uploaded lab report preview"
+            class="max-h-72 w-full object-contain"
+          />
+        </div>
+        <p id="fileNameLabel" class="text-xs text-slate-500 truncate text-center"></p>
+      </div>
+    </section>
+
+    <!-- Step 2: OCR Progress Indicator -->
+    <section id="progressSection" class="hidden bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
+      <div class="flex items-center justify-between text-sm">
+        <span id="progressStatus" class="font-semibold text-slate-700 flex items-center gap-2">
+          <svg class="animate-spin h-4 w-4 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+          </svg>
+          Reading text from image...
+        </span>
+        <span id="progressPercent" class="font-bold text-blue-600">0%</span>
+      </div>
+      <div class="w-full bg-slate-200 rounded-full h-3 overflow-hidden">
+        <div
+          id="progressBar"
+          class="bg-blue-600 h-3 rounded-full transition-all duration-200"
+          style="width: 0%"
+        ></div>
+      </div>
+      <p class="text-xs text-slate-500">First scan downloads the English OCR language model (~2–4 MB) and caches it in your browser.</p>
+    </section>
+
+    <!-- Step 3: Color-Coded WBC Evaluation Result Card -->
+    <section id="resultSection" class="hidden rounded-2xl p-6 shadow-md border-2 transition-all space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <p id="resultEyebrow" class="text-xs font-bold uppercase tracking-wider opacity-80">WBC Evaluation</p>
+          <h2 id="resultVerdict" class="text-4xl font-extrabold tracking-tight mt-1">--</h2>
+        </div>
+        <div id="resultBadge" class="px-3.5 py-2 rounded-2xl text-right border">
+          <span class="block text-[11px] font-semibold uppercase opacity-75">Detected WBC</span>
+          <span id="detectedWbcDisplay" class="text-xl font-extrabold">--</span>
+        </div>
+      </div>
+
+      <p id="resultDescription" class="text-sm font-medium leading-relaxed"></p>
+
+      <!-- Reference Scale Bar -->
+      <div class="pt-2">
+        <div class="grid grid-cols-3 gap-1.5 text-center text-xs font-semibold">
+          <div class="rounded-xl py-2 px-2 bg-amber-100/80 text-amber-900 border border-amber-300/70">
+            &lt; 5 : bad
+          </div>
+          <div class="rounded-xl py-2 px-2 bg-emerald-100/80 text-emerald-900 border border-emerald-300/70">
+            5 – 8 : normal
+          </div>
+          <div class="rounded-xl py-2 px-2 bg-rose-100/80 text-rose-900 border border-rose-300/70">
+            &gt; 8 : even worse
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 4: Manual Entry / Override Card (Always accessible to test or fix OCR) -->
+    <section class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-semibold text-slate-800">Manual WBC Entry / Override</h2>
+        <span class="text-xs text-slate-400">Test or fix value</span>
+      </div>
+      <p class="text-xs text-slate-500">
+        If OCR misreads a blurry scan or you want to test a value, enter the WBC number below:
+      </p>
+      <form id="manualForm" class="flex flex-col sm:flex-row gap-2.5">
+        <input
+          id="manualWbcInput"
+          type="text"
+          inputmode="decimal"
+          placeholder="e.g. 4.3, 6.5, or 11.2"
+          aria-label="Manual WBC value"
+          class="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-600 focus:outline-none focus:ring-4 focus:ring-blue-500/20"
+        />
+        <button
+          type="submit"
+          class="rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white font-semibold px-5 py-3 text-base transition active:scale-[0.98]"
+        >
+          Evaluate
+        </button>
+      </form>
+    </section>
+
+    <!-- Step 5: Expandable Raw OCR Text Debug Panel -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+      <button
+        id="toggleDebugBtn"
+        type="button"
+        aria-expanded="false"
+        class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-slate-50 active:bg-slate-100 transition"
+      >
+        <div class="flex items-center gap-2.5">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+          </svg>
+          <span class="text-sm font-semibold text-slate-800">Raw OCR Text (Debug)</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="ocrCharCount" class="text-xs font-medium text-slate-400">0 chars</span>
+          <svg id="debugChevron" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-slate-500 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </div>
+      </button>
+
+      <div id="debugPanel" class="hidden border-t border-slate-200 p-4 bg-slate-900 text-slate-100 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-mono text-slate-400">Exact extracted text output:</span>
+          <button
+            id="copyRawTextBtn"
+            type="button"
+            class="text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg border border-slate-700 active:scale-95 transition"
+          >
+            Copy Text
+          </button>
+        </div>
+        <pre
+          id="rawOcrOutput"
+          class="text-xs font-mono whitespace-pre-wrap break-words bg-slate-950 p-3.5 rounded-xl border border-slate-800 text-emerald-300 max-h-64 overflow-y-auto leading-relaxed"
+        >No image scanned yet. Upload or take a photo above to inspect raw OCR output.</pre>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="max-w-lg mx-auto w-full px-4 py-6 text-center text-xs text-slate-400">
+    Runs 100% locally in your browser via Tesseract.js. No images are uploaded to any server.
+  </footer>
+
+  <!-- Client-Side OCR & WBC Evaluation Logic -->
+  <script>
+    (function () {
+      // DOM Element References
+      const imageInput = document.getElementById('imageInput');
+      const uploadTriggerBtn = document.getElementById('uploadTriggerBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const previewContainer = document.getElementById('previewContainer');
+      const imagePreview = document.getElementById('imagePreview');
+      const fileNameLabel = document.getElementById('fileNameLabel');
+
+      const progressSection = document.getElementById('progressSection');
+      const progressStatus = document.getElementById('progressStatus');
+      const progressPercent = document.getElementById('progressPercent');
+      const progressBar = document.getElementById('progressBar');
+
+      const resultSection = document.getElementById('resultSection');
+      const resultEyebrow = document.getElementById('resultEyebrow');
+      const resultVerdict = document.getElementById('resultVerdict');
+      const resultBadge = document.getElementById('resultBadge');
+      const detectedWbcDisplay = document.getElementById('detectedWbcDisplay');
+      const resultDescription = document.getElementById('resultDescription');
+
+      const manualForm = document.getElementById('manualForm');
+      const manualWbcInput = document.getElementById('manualWbcInput');
+
+      const toggleDebugBtn = document.getElementById('toggleDebugBtn');
+      const debugPanel = document.getElementById('debugPanel');
+      const debugChevron = document.getElementById('debugChevron');
+      const ocrCharCount = document.getElementById('ocrCharCount');
+      const rawOcrOutput = document.getElementById('rawOcrOutput');
+      const copyRawTextBtn = document.getElementById('copyRawTextBtn');
+
+      const messageBox = document.getElementById('messageBox');
+
+      let currentObjectUrl = null;
+      let isProcessing = false;
+
+      /**
+       * Display a non-blocking banner message (replaces browser alert())
+       */
+      function showMessage(text, type = 'info') {
+        messageBox.textContent = text;
+        messageBox.classList.remove(
+          'hidden',
+          'bg-amber-50', 'text-amber-900', 'border-amber-300',
+          'bg-rose-50', 'text-rose-900', 'border-rose-300',
+          'bg-blue-50', 'text-blue-900', 'border-blue-300',
+          'bg-emerald-50', 'text-emerald-900', 'border-emerald-300'
+        );
+
+        if (type === 'warning') {
+          messageBox.classList.add('bg-amber-50', 'text-amber-900', 'border-amber-300');
+        } else if (type === 'error') {
+          messageBox.classList.add('bg-rose-50', 'text-rose-900', 'border-rose-300');
+        } else if (type === 'success') {
+          messageBox.classList.add('bg-emerald-50', 'text-emerald-900', 'border-emerald-300');
+        } else {
+          messageBox.classList.add('bg-blue-50', 'text-blue-900', 'border-blue-300');
+        }
+      }
+
+      function hideMessage() {
+        messageBox.classList.add('hidden');
+      }
+
+      /**
+       * Extracts the WBC number from raw OCR text using regex.
+       * Handles case-insensitive "WBC", decimal dots (4.3, 11.2), and decimal commas (6,4).
+       */
+      function extractWbcFromText(rawText) {
+        if (!rawText || typeof rawText !== 'string') return null;
+
+        // Match "WBC" as a word, followed by non-digit separators, then an integer or decimal (dot or comma)
+        const wbcRegex = /\bWBC\b[^\d\r\n]*?(\d+(?:[.,]\d+)?)/i;
+        const match = rawText.match(wbcRegex);
+
+        if (match && match[1]) {
+          const normalized = match[1].replace(',', '.');
+          const parsed = parseFloat(normalized);
+          if (!Number.isNaN(parsed)) {
+            return parsed;
+          }
+        }
+        return null;
+      }
+
+      /**
+       * Evaluates the numeric WBC value and renders the color-coded result card:
+       * - WBC < 5: "bad" (amber/orange)
+       * - WBC > 8: "even worse" (red)
+       * - 5 <= WBC <= 8: "normal" (green)
+       */
+      function renderWbcEvaluation(wbcValue, sourceLabel = 'Extracted from image') {
+        resultSection.classList.remove(
+          'hidden',
+          'bg-amber-50', 'border-amber-400', 'text-amber-950',
+          'bg-rose-50', 'border-rose-500', 'text-rose-950',
+          'bg-emerald-50', 'border-emerald-500', 'text-emerald-950',
+          'bg-slate-100', 'border-slate-300', 'text-slate-900'
+        );
+        resultBadge.classList.remove(
+          'bg-amber-100', 'border-amber-300', 'text-amber-950',
+          'bg-rose-100', 'border-rose-300', 'text-rose-950',
+          'bg-emerald-100', 'border-emerald-300', 'text-emerald-950',
+          'bg-slate-200', 'border-slate-300', 'text-slate-800'
+        );
+
+        resultEyebrow.textContent = sourceLabel;
+        detectedWbcDisplay.textContent = wbcValue.toString();
+        manualWbcInput.value = wbcValue.toString();
+
+        if (wbcValue < 5) {
+          // Amber / Orange for < 5
+          resultSection.classList.add('bg-amber-50', 'border-amber-400', 'text-amber-950');
+          resultBadge.classList.add('bg-amber-100', 'border-amber-300', 'text-amber-950');
+          resultVerdict.textContent = 'bad';
+          resultDescription.textContent = `WBC value (${wbcValue}) is below 5. Falls under the < 5 threshold.`;
+        } else if (wbcValue > 8) {
+          // Red for > 8
+          resultSection.classList.add('bg-rose-50', 'border-rose-500', 'text-rose-950');
+          resultBadge.classList.add('bg-rose-100', 'border-rose-300', 'text-rose-950');
+          resultVerdict.textContent = 'even worse';
+          resultDescription.textContent = `WBC value (${wbcValue}) is above 8. Falls under the > 8 threshold.`;
+        } else {
+          // Green for 5 to 8 inclusive
+          resultSection.classList.add('bg-emerald-50', 'border-emerald-500', 'text-emerald-950');
+          resultBadge.classList.add('bg-emerald-100', 'border-emerald-300', 'text-emerald-950');
+          resultVerdict.textContent = 'normal';
+          resultDescription.textContent = `WBC value (${wbcValue}) is between 5 and 8 inclusive.`;
+        }
+      }
+
+      /**
+       * Renders a fallback state when WBC cannot be found in the OCR text
+       */
+      function renderNotDetectedState() {
+        resultSection.classList.remove(
+          'hidden',
+          'bg-amber-50', 'border-amber-400', 'text-amber-950',
+          'bg-rose-50', 'border-rose-500', 'text-rose-950',
+          'bg-emerald-50', 'border-emerald-500', 'text-emerald-950'
+        );
+        resultBadge.classList.remove(
+          'bg-amber-100', 'border-amber-300', 'text-amber-950',
+          'bg-rose-100', 'border-rose-300', 'text-rose-950',
+          'bg-emerald-100', 'border-emerald-300', 'text-emerald-950'
+        );
+
+        resultSection.classList.add('bg-slate-100', 'border-slate-300', 'text-slate-900');
+        resultBadge.classList.add('bg-slate-200', 'border-slate-300', 'text-slate-800');
+
+        resultEyebrow.textContent = 'OCR Scan Complete';
+        resultVerdict.textContent = 'WBC Not Found';
+        detectedWbcDisplay.textContent = 'N/A';
+        resultDescription.textContent =
+          'Could not find a number labeled "WBC" in the picture. Check the Raw OCR Text panel below to see what was read, or type the WBC value manually.';
+
+        // Automatically open the debug panel so the user can inspect what OCR saw
+        openDebugPanel();
+      }
+
+      /**
+       * Runs Tesseract.js OCR on the provided image file
+       */
+      async function runOcrOnImage(file) {
+        if (isProcessing) return;
+        isProcessing = true;
+        hideMessage();
+
+        // Reset UI states
+        resultSection.classList.add('hidden');
+        progressSection.classList.remove('hidden');
+        progressBar.style.width = '5%';
+        progressPercent.textContent = '5%';
+        progressStatus.lastChild.textContent = ' Initializing OCR engine...';
+        uploadTriggerBtn.disabled = true;
+        uploadTriggerBtn.classList.add('opacity-60', 'cursor-not-allowed');
+
+        try {
+          if (typeof Tesseract === 'undefined') {
+            throw new Error('Tesseract.js failed to load. Check your internet connection and reload.');
+          }
+
+          const worker = await Tesseract.createWorker('eng', 1, {
+            logger: (m) => {
+              if (m.status === 'recognizing text') {
+                const pct = Math.max(10, Math.round((m.progress || 0) * 100));
+                progressBar.style.width = `${pct}%`;
+                progressPercent.textContent = `${pct}%`;
+                progressStatus.lastChild.textContent = ' Reading text from picture...';
+              } else if (m.status) {
+                const label = m.status.charAt(0).toUpperCase() + m.status.slice(1);
+                progressStatus.lastChild.textContent = ` ${label}...`;
+              }
+            },
+          });
+
+          const { data } = await worker.recognize(file);
+          await worker.terminate();
+
+          const extractedText = data && data.text ? data.text : '';
+          rawOcrOutput.textContent = extractedText.trim() ? extractedText : '[No text recognized in image]';
+          ocrCharCount.textContent = `${extractedText.length} chars`;
+
+          progressBar.style.width = '100%';
+          progressPercent.textContent = '100%';
+
+          const wbcValue = extractWbcFromText(extractedText);
+          if (wbcValue !== null) {
+            renderWbcEvaluation(wbcValue, 'Detected from Photo');
+          } else {
+            renderNotDetectedState();
+          }
+        } catch (err) {
+          console.error('OCR Error:', err);
+          showMessage(
+            err && err.message ? err.message : 'Failed to process image. Please try another photo or enter WBC manually.',
+            'error'
+          );
+          rawOcrOutput.textContent = `Error: ${err && err.message ? err.message : String(err)}`;
+        } finally {
+          isProcessing = false;
+          progressSection.classList.add('hidden');
+          uploadTriggerBtn.disabled = false;
+          uploadTriggerBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+        }
+      }
+
+      /**
+       * Handle file selection from camera or gallery
+       */
+      function handleFileSelected(file) {
+        if (!file) return;
+
+        if (!file.type.startsWith('image/')) {
+          showMessage('Please select a valid image file (JPG, PNG, HEIC, WebP).', 'warning');
+          return;
+        }
+
+        if (currentObjectUrl) {
+          URL.revokeObjectURL(currentObjectUrl);
+        }
+
+        currentObjectUrl = URL.createObjectURL(file);
+        imagePreview.src = currentObjectUrl;
+        fileNameLabel.textContent = file.name;
+        previewContainer.classList.remove('hidden');
+        resetBtn.classList.remove('hidden');
+
+        runOcrOnImage(file);
+      }
+
+      // Trigger file input click
+      uploadTriggerBtn.addEventListener('click', () => {
+        imageInput.click();
+      });
+
+      imageInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) {
+          handleFileSelected(file);
+        }
+      });
+
+      // Reset / Clear button
+      resetBtn.addEventListener('click', () => {
+        if (currentObjectUrl) {
+          URL.revokeObjectURL(currentObjectUrl);
+          currentObjectUrl = null;
+        }
+        imageInput.value = '';
+        imagePreview.src = '';
+        previewContainer.classList.add('hidden');
+        resetBtn.classList.add('hidden');
+        resultSection.classList.add('hidden');
+        progressSection.classList.add('hidden');
+        manualWbcInput.value = '';
+        rawOcrOutput.textContent = 'No image scanned yet. Upload or take a photo above to inspect raw OCR output.';
+        ocrCharCount.textContent = '0 chars';
+        hideMessage();
+      });
+
+      // Manual WBC Override Form Submission
+      manualForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        hideMessage();
+
+        const rawInput = manualWbcInput.value.trim().replace(',', '.');
+        if (!rawInput) {
+          showMessage('Enter a WBC number (for example: 4.2, 6.5, or 9.1) to evaluate.', 'warning');
+          return;
+        }
+
+        const parsed = Number(rawInput);
+        if (Number.isNaN(parsed) || parsed < 0) {
+          showMessage('Please enter a valid positive number for WBC.', 'error');
+          return;
+        }
+
+        renderWbcEvaluation(parsed, 'Manual Entry');
+      });
+
+      // Debug Panel Toggle Helpers
+      function openDebugPanel() {
+        debugPanel.classList.remove('hidden');
+        toggleDebugBtn.setAttribute('aria-expanded', 'true');
+        debugChevron.classList.add('rotate-180');
+      }
+
+      function closeDebugPanel() {
+        debugPanel.classList.add('hidden');
+        toggleDebugBtn.setAttribute('aria-expanded', 'false');
+        debugChevron.classList.remove('rotate-180');
+      }
+
+      toggleDebugBtn.addEventListener('click', () => {
+        const isOpen = !debugPanel.classList.contains('hidden');
+        if (isOpen) {
+          closeDebugPanel();
+        } else {
+          openDebugPanel();
+        }
+      });
+
+      // Copy Raw OCR Text using document.execCommand('copy') for broad iframe/mobile compatibility
+      copyRawTextBtn.addEventListener('click', () => {
+        const textToCopy = rawOcrOutput.textContent || '';
+        const tempTextarea = document.createElement('textarea');
+        tempTextarea.value = textToCopy;
+        tempTextarea.style.position = 'fixed';
+        tempTextarea.style.opacity = '0';
+        document.body.appendChild(tempTextarea);
+        tempTextarea.select();
+
+        try {
+          document.execCommand('copy');
+          const originalLabel = copyRawTextBtn.textContent;
+          copyRawTextBtn.textContent = 'Copied!';
+          setTimeout(() => {
+            copyRawTextBtn.textContent = originalLabel;
+          }, 1500);
+        } catch (err) {
+          showMessage('Unable to copy text automatically. You can select and copy it manually.', 'warning');
+        } finally {
+          document.body.removeChild(tempTextarea);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
